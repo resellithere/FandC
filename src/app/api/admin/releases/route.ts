@@ -9,6 +9,7 @@ import { mediaAssets, productReleases, products } from "@/db/schema";
 import { requireAdminApi } from "@/lib/auth";
 import { logAuditEvent } from "@/lib/audit";
 import { newId, sha256Hex } from "@/lib/crypto";
+import { buildPublicUploadUrl, getWritableUploadsDir } from "@/lib/storage";
 
 const releaseMetaSchema = z.object({
   productId: z.string().trim().min(3).max(80),
@@ -85,8 +86,7 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: "Invalid artifact filename" }, { status: 400 });
   }
 
-  const uploadsDir = path.resolve(process.cwd(), "public", "uploads");
-  fs.mkdirSync(uploadsDir, { recursive: true });
+  const uploadsDir = getWritableUploadsDir();
 
   const targetFilename = fs.existsSync(path.join(uploadsDir, cleanOriginal))
     ? `${Date.now()}-${cleanOriginal}`
@@ -102,7 +102,7 @@ export async function POST(req: Request) {
   const sizeBytes = buffer.byteLength;
   fs.writeFileSync(targetAbs, buffer);
 
-  const storagePath = `/uploads/${targetFilename}`;
+  const storagePath = buildPublicUploadUrl(targetFilename);
   const artifactType = inferArtifactType(cleanOriginal);
   const releaseId = newId("rel");
   const now = Date.now();

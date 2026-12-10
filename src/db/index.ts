@@ -3,6 +3,8 @@ import path from "node:path";
 import Database from "better-sqlite3";
 import { drizzle, type BetterSQLite3Database } from "drizzle-orm/better-sqlite3";
 import * as schema from "./schema";
+import { ensureSeededIfEmpty } from "@/lib/seed-core";
+import { isVercelRuntime } from "@/lib/storage";
 
 const BOOTSTRAP_SQL = `
 CREATE TABLE IF NOT EXISTS users (
@@ -133,10 +135,20 @@ declare global {
 }
 
 export function getDbPath(): string {
-  const configured = process.env.DATABASE_PATH || "./data/fandc.db";
-  return path.isAbsolute(configured)
-    ? configured
-    : path.resolve(process.cwd(), configured);
+  const configured = process.env.DATABASE_PATH?.trim();
+
+  // Vercel Serverless has a read-only /var/task bundle; writable SQLite lives in /tmp
+  if (isVercelRuntime()) {
+    if (configured && configured.startsWith("/tmp/")) {
+      return configured;
+    }
+    return "/tmp/fandc.db";
+  }
+
+  const fallback = configured || "./data/fandc.db";
+  return path.isAbsolute(fallback)
+    ? fallback
+    : path.resolve(process.cwd(), fallback);
 }
 
 export function getDb(): BetterSQLite3Database<typeof schema> {
@@ -157,6 +169,10 @@ export function getDb(): BetterSQLite3Database<typeof schema> {
   const instance = drizzle(sqlite, { schema });
   globalThis.__fandcSqlite = sqlite;
   globalThis.__fandcDb = instance;
+
+  // Auto-bootstrap seed data when starting against an ephemeral serverless /tmp DB
+  ensureSeededIfEmpty(instance);
+
   return instance;
 }
 

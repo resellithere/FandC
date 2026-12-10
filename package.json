@@ -2,6 +2,9 @@
   "name": "fandc-platform",
   "version": "1.0.0",
   "private": true,
+  "engines": {
+    "node": ">=20.0.0"
+  },
   "description": "FandC (Founders & Coders) — Startup Platform, Hardened Login & Admin CMS",
   "scripts": {
     "dev": "next dev",

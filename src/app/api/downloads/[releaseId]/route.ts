@@ -5,9 +5,10 @@ import { eq, sql } from "drizzle-orm";
 import { getDb } from "@/db";
 import { productReleases } from "@/db/schema";
 import { sha256Hex } from "@/lib/crypto";
+import { resolveArtifactOnDisk } from "@/lib/storage";
 
 export async function GET(
-  _req: Request,
+  req: Request,
   context: { params: Promise<{ releaseId: string }> }
 ) {
   const { releaseId } = await context.params;
@@ -26,18 +27,19 @@ export async function GET(
     return NextResponse.json({ error: "Release not found" }, { status: 404 });
   }
 
-  const uploadsRoot = path.resolve(process.cwd(), "public", "uploads");
-  const relativeFromPublic = release.artifactPath.replace(/^\/+/, "");
-  const resolvedPath = path.resolve(process.cwd(), "public", relativeFromPublic);
+  const resolvedPath = resolveArtifactOnDisk(release.artifactPath);
 
-  if (!resolvedPath.startsWith(uploadsRoot + path.sep)) {
-    return NextResponse.json(
-      { error: "Artifact path outside verified storage boundary" },
-      { status: 403 }
-    );
-  }
-
-  if (!fs.existsSync(resolvedPath)) {
+  if (!resolvedPath) {
+    // Fallback on Vercel CDN if static /uploads/* was excluded from Lambda disk
+    if (release.artifactPath.startsWith("/uploads/")) {
+      db.update(productReleases)
+        .set({
+          downloadCount: sql`${productReleases.downloadCount} + 1`,
+        })
+        .where(eq(productReleases.id, release.id))
+        .run();
+      return NextResponse.redirect(new URL(release.artifactPath, req.url), 302);
+    }
     return NextResponse.json(
       { error: "Artifact binary missing on disk" },
       { status: 404 }
